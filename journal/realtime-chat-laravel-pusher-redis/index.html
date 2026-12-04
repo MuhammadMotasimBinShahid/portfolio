@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Realtime chat in Laravel without melting your server · Motasim Shahid</title>
+  <meta name="description" content="Pusher, Redis queues and a few rules that keep Laravel chat and notifications fast on a busy platform.">
+  <link rel="canonical" href="https://muhammadmotasimbinshahid.com/journal/realtime-chat-laravel-pusher-redis/">
+  <meta name="theme-color" content="#f5f3ef">
+  <meta property="og:title" content="Realtime chat in Laravel without melting your server · Motasim Shahid">
+  <meta property="og:description" content="Pusher, Redis queues and a few rules that keep Laravel chat and notifications fast on a busy platform.">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://muhammadmotasimbinshahid.com/journal/realtime-chat-laravel-pusher-redis/">
+  <meta property="og:image" content="https://muhammadmotasimbinshahid.com/assets/images/og-card.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../../assets/images/favicon.ico">
+  <link rel="apple-touch-icon" href="../../assets/images/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@300..900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../styles.css">
+</head>
+<body class="page">
+  <header class="ptop">
+    <div class="wrap ptop-in">
+      <a href="../../" class="logo" aria-label="Motasim Shahid, home">Motasim<i>.</i></a>
+      <nav class="ptop-links" aria-label="Main">
+        <a href="../../#work">Work</a>
+        <a href="../../journal/">Journal</a>
+        <a href="../../#about">About</a>
+      </nav>
+      <a class="btn btn--solid" href="../../#contact"><span>Start a project</span></a>
+    </div>
+  </header>
+  <main>
+    <article>
+      <div class="wrap phead phead--post">
+        <span class="eyebrow">Laravel · Realtime · Dec 2026</span>
+        <h1>Realtime chat in Laravel without melting your server</h1>
+        <p class="plead">Pusher, Redis queues and a few rules that keep Laravel chat and notifications fast on a busy platform.</p>
+      </div>
+      <div class="wrap pbody prose">
+<p>Chat looks simple until a few hundred people use it at once. On a social music platform I work on, messages, notifications and social activity all run through Laravel broadcasting with Pusher and Redis queues. These are the rules that kept it fast.</p>
+
+<h2>1. Never broadcast inside the request</h2>
+<p>Laravel events that implement <code>ShouldBroadcast</code> are pushed onto your queue, not sent during the HTTP request. Use that. The user's "send" call should save the message and return; the broadcast happens a few milliseconds later on a worker. Give broadcasts their own queue so a slow email job can't hold up chat.</p>
+<pre><code class="lang-php">class MessageSent implements ShouldBroadcast
+{
+    use Dispatchable, InteractsWithSockets, SerializesModels;
+
+    public bool $afterCommit = true;
+
+    public function __construct(public Message $message) {}
+
+    public function broadcastOn(): array
+    {
+        return [new PrivateChannel('conversation.'.$this-&gt;message-&gt;conversation_id)];
+    }
+
+    public function broadcastAs(): string
+    {
+        return 'message.sent';
+    }
+
+    public function broadcastQueue(): string
+    {
+        return 'broadcasts';
+    }
+}</code></pre>
+<p>Then run a worker that listens to that queue first:</p>
+<pre><code class="lang-bash">php artisan queue:work redis --queue=broadcasts,default</code></pre>
+
+<h2>2. Broadcast after the database commit</h2>
+<p><code>$afterCommit = true</code> matters more than it looks. Without it, a worker can pick up the event before the transaction that created the message has committed, and the other user's app fetches a message that doesn't exist yet.</p>
+
+<h2>3. Send small payloads</h2>
+<p>By default Laravel serialises every public property of the event. A message model with its relations loaded can easily be several kilobytes, and Pusher has a size limit per event. Define exactly what the client needs:</p>
+<pre><code class="lang-php">public function broadcastWith(): array
+{
+    return [
+        'id' =&gt; $this-&gt;message-&gt;id,
+        'body' =&gt; $this-&gt;message-&gt;body,
+        'sender_id' =&gt; $this-&gt;message-&gt;sender_id,
+        'created_at' =&gt; $this-&gt;message-&gt;created_at-&gt;toIso8601String(),
+    ];
+}</code></pre>
+
+<h2>4. Authorise channels properly</h2>
+<p>Private channels are only private if the authorisation callback checks something real. Check membership, not just "is logged in":</p>
+<pre><code class="lang-php">// routes/channels.php
+Broadcast::channel('conversation.{conversation}', function (User $user, Conversation $conversation) {
+    return $conversation-&gt;participants()-&gt;whereKey($user-&gt;id)-&gt;exists();
+});</code></pre>
+
+<h2>5. Don't echo the sender's own message</h2>
+<p>The sender already has the message in their UI. Broadcast with <code>toOthers()</code> so they don't get a duplicate:</p>
+<pre><code class="lang-php">broadcast(new MessageSent($message))-&gt;toOthers();</code></pre>
+<p>On the client, Laravel Echo listens for the custom event name. Note the leading dot when you use <code>broadcastAs()</code>:</p>
+<pre><code class="lang-js">window.Echo.private(`conversation.${conversationId}`)
+  .listen('.message.sent', (message) =&gt; {
+    messages.value.push(message)
+  })</code></pre>
+
+<h2>The result</h2>
+<p>None of this is exotic, and that's the point. Queue the broadcasts, wait for the commit, keep payloads small and check channel access properly, and Laravel's built-in broadcasting holds up well under real traffic.</p>
+
+        <p class="pbyline">Written by Muhammad Motasim Bin Shahid, full-stack engineer. <a class="uline" href="../../#contact">Need something like this built? Get in touch →</a></p>
+      </div>
+    </article>
+  </main>
+  <footer class="pfoot">
+    <div class="wrap pfoot-in">
+      <span>© 2026 Muhammad Motasim Bin Shahid</span>
+      <nav aria-label="Footer">
+        <a href="https://linkedin.com/in/muhammad-motasim" target="_blank" rel="noopener">LinkedIn</a>
+        <a href="https://github.com/MuhammadMotasimBinShahid" target="_blank" rel="noopener">GitHub</a>
+        <a href="../../Muhammad_Motasim_Bin_Shahid_CV.pdf" target="_blank" rel="noopener">CV</a>
+      </nav>
+      <a href="../../">← Back to portfolio</a>
+    </div>
+  </footer>
+</body>
+</html>

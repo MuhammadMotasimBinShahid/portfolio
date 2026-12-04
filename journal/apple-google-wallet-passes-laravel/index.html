@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Apple and Google Wallet passes from Laravel · Motasim Shahid</title>
+  <meta name="description" content="What the docs skip when you generate signed Apple Wallet and Google Wallet passes from a Laravel app, learned building NFC digital business cards.">
+  <link rel="canonical" href="https://muhammadmotasimbinshahid.com/journal/apple-google-wallet-passes-laravel/">
+  <meta name="theme-color" content="#f5f3ef">
+  <meta property="og:title" content="Apple and Google Wallet passes from Laravel · Motasim Shahid">
+  <meta property="og:description" content="What the docs skip when you generate signed Apple Wallet and Google Wallet passes from a Laravel app, learned building NFC digital business cards.">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://muhammadmotasimbinshahid.com/journal/apple-google-wallet-passes-laravel/">
+  <meta property="og:image" content="https://muhammadmotasimbinshahid.com/assets/images/og-card.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../../assets/images/favicon.ico">
+  <link rel="apple-touch-icon" href="../../assets/images/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@300..900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../styles.css">
+</head>
+<body class="page">
+  <header class="ptop">
+    <div class="wrap ptop-in">
+      <a href="../../" class="logo" aria-label="Motasim Shahid, home">Motasim<i>.</i></a>
+      <nav class="ptop-links" aria-label="Main">
+        <a href="../../#work">Work</a>
+        <a href="../../journal/">Journal</a>
+        <a href="../../#about">About</a>
+      </nav>
+      <a class="btn btn--solid" href="../../#contact"><span>Start a project</span></a>
+    </div>
+  </header>
+  <main>
+    <article>
+      <div class="wrap phead phead--post">
+        <span class="eyebrow">Laravel · Wallet passes · Dec 2026</span>
+        <h1>Apple and Google Wallet passes from Laravel</h1>
+        <p class="plead">What the docs skip when you generate signed Apple Wallet and Google Wallet passes from a Laravel app, learned building NFC digital business cards.</p>
+      </div>
+      <div class="wrap pbody prose">
+<p>For a digital business card product I built "Add to Apple Wallet" and "Add to Google Wallet" buttons, so every card owner could keep their card on their phone and share it with a QR code. The two platforms work very differently. Here's the short version of what I wish I'd known.</p>
+
+<h2>Apple Wallet: a signed zip</h2>
+<p>An Apple pass is a <code>.pkpass</code> file: a zip containing <code>pass.json</code>, your images, a <code>manifest.json</code> with the SHA-1 hash of every file, and a <code>signature</code> of that manifest.</p>
+<pre><code class="lang-php">$manifest = [];
+foreach ($files as $name =&gt; $contents) {
+    $manifest[$name] = sha1($contents);
+}
+file_put_contents("$dir/manifest.json", json_encode($manifest));</code></pre>
+<p>The signature is a detached PKCS#7 signature made with your Pass Type ID certificate, and it must include Apple's WWDR intermediate certificate. The clearest way to see what's needed is the OpenSSL command; PHP's <code>openssl_pkcs7_sign()</code> does the same thing with the <code>PKCS7_BINARY | PKCS7_DETACHED</code> flags.</p>
+<pre><code class="lang-bash">openssl smime -binary -sign \
+  -certfile AppleWWDRCAG4.pem \
+  -signer pass-cert.pem -inkey pass-key.pem \
+  -in manifest.json -out signature -outform DER</code></pre>
+<p>Things that cost me time:</p>
+<ul>
+<li><code>passTypeIdentifier</code> and <code>teamIdentifier</code> in <code>pass.json</code> must match the certificate exactly, or the pass silently fails to open.</li>
+<li><code>icon.png</code> is required, even if you never see it.</li>
+<li>Every pass needs a unique <code>serialNumber</code>. Reusing one makes iOS treat a new pass as an old one.</li>
+<li>Serve it with <code>Content-Type: application/vnd.apple.pkpass</code>, or Safari downloads a zip instead of opening Wallet.</li>
+</ul>
+
+<h2>Google Wallet: a signed link</h2>
+<p>Google doesn't want a file. You describe the pass as JSON, sign it as a JWT with a service account key, and send the user to a "save" URL. For business cards the generic pass type fits well.</p>
+<pre><code class="lang-php">use Firebase\JWT\JWT;
+
+$claims = [
+    'iss' =&gt; $serviceAccount['client_email'],
+    'aud' =&gt; 'google',
+    'typ' =&gt; 'savetowallet',
+    'payload' =&gt; ['genericObjects' =&gt; [$passObject]],
+];
+
+$jwt = JWT::encode($claims, $serviceAccount['private_key'], 'RS256');
+$saveUrl = "https://pay.google.com/gp/v/save/{$jwt}";</code></pre>
+<p>Create the pass class once (the template shared by every card), then create one object per user. Keep object IDs stable, in the form <code>issuerId.something-unique</code>, so you can update a card later instead of issuing a new one.</p>
+
+<h2>Updating passes later</h2>
+<p>This is where the platforms differ most. Google objects can be updated through the API and the change appears on the phone. Apple passes need a small web service that the device registers with, plus a push notification to tell the device to fetch the new version. If people will change their card details, plan for that from day one.</p>
+
+<h2>The takeaway</h2>
+<p>Budget most of the time for certificates, identifiers and testing on real devices, not for the code. Once signing works, generating passes for thousands of users is just another queued job.</p>
+
+        <p class="pbyline">Written by Muhammad Motasim Bin Shahid, full-stack engineer. <a class="uline" href="../../#contact">Need something like this built? Get in touch →</a></p>
+      </div>
+    </article>
+  </main>
+  <footer class="pfoot">
+    <div class="wrap pfoot-in">
+      <span>© 2026 Muhammad Motasim Bin Shahid</span>
+      <nav aria-label="Footer">
+        <a href="https://linkedin.com/in/muhammad-motasim" target="_blank" rel="noopener">LinkedIn</a>
+        <a href="https://github.com/MuhammadMotasimBinShahid" target="_blank" rel="noopener">GitHub</a>
+        <a href="../../Muhammad_Motasim_Bin_Shahid_CV.pdf" target="_blank" rel="noopener">CV</a>
+      </nav>
+      <a href="../../">← Back to portfolio</a>
+    </div>
+  </footer>
+</body>
+</html>

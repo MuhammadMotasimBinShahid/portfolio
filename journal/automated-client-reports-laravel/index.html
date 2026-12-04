@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Replacing weekly client reports with scheduled PDFs · Motasim Shahid</title>
+  <meta name="description" content="How a Laravel scheduler, queued jobs and PDF rendering replaced manual weekly marketing reports for 200+ client accounts on aDash.">
+  <link rel="canonical" href="https://muhammadmotasimbinshahid.com/journal/automated-client-reports-laravel/">
+  <meta name="theme-color" content="#f5f3ef">
+  <meta property="og:title" content="Replacing weekly client reports with scheduled PDFs · Motasim Shahid">
+  <meta property="og:description" content="How a Laravel scheduler, queued jobs and PDF rendering replaced manual weekly marketing reports for 200+ client accounts on aDash.">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://muhammadmotasimbinshahid.com/journal/automated-client-reports-laravel/">
+  <meta property="og:image" content="https://muhammadmotasimbinshahid.com/assets/images/og-card.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../../assets/images/favicon.ico">
+  <link rel="apple-touch-icon" href="../../assets/images/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@300..900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../styles.css">
+</head>
+<body class="page">
+  <header class="ptop">
+    <div class="wrap ptop-in">
+      <a href="../../" class="logo" aria-label="Motasim Shahid, home">Motasim<i>.</i></a>
+      <nav class="ptop-links" aria-label="Main">
+        <a href="../../#work">Work</a>
+        <a href="../../journal/">Journal</a>
+        <a href="../../#about">About</a>
+      </nav>
+      <a class="btn btn--solid" href="../../#contact"><span>Start a project</span></a>
+    </div>
+  </header>
+  <main>
+    <article>
+      <div class="wrap phead phead--post">
+        <span class="eyebrow">Laravel · Nuxt · Reporting · Dec 2026</span>
+        <h1>Replacing weekly client reports with scheduled PDFs</h1>
+        <p class="plead">How a Laravel scheduler, queued jobs and PDF rendering replaced manual weekly marketing reports for 200+ client accounts on aDash.</p>
+      </div>
+      <div class="wrap pbody prose">
+<p>On aDash, a marketing analytics platform, agencies used to spend Monday mornings exporting numbers and building client reports by hand. We replaced that with reports that build and send themselves, for more than 200 client accounts. The design is simple enough to reuse almost anywhere.</p>
+
+<h2>1. One scheduled command</h2>
+<p>Laravel's scheduler kicks everything off. On older versions this lives in <code>app/Console/Kernel.php</code>; on Laravel 11 it goes in <code>routes/console.php</code>:</p>
+<pre><code class="lang-php">Schedule::command('reports:weekly')-&gt;mondays()-&gt;at('07:00');</code></pre>
+
+<h2>2. One job per account</h2>
+<p>The command doesn't build any reports itself. It finds every account that wants one and queues a job for each. If one client's data source is down, only that report fails and retries; everyone else still gets theirs.</p>
+<pre><code class="lang-php">Account::where('weekly_report', true)-&gt;chunkById(100, function ($accounts) {
+    foreach ($accounts as $account) {
+        SendWeeklyReport::dispatch($account)-&gt;onQueue('reports');
+    }
+});</code></pre>
+
+<h2>3. Build from cached data, not live APIs</h2>
+<p>Google Ads, Analytics and Facebook all rate-limit their APIs. Pulling a week of data for 200 accounts at 7:00 on a Monday is a good way to hit those limits. Instead, ingestion jobs fetch data on their own schedule through the week and store it, and the report job only reads what's already there. Redis caching on the aggregated numbers keeps both the reports and the live dashboards fast.</p>
+
+<h2>4. Render the PDF and attach it</h2>
+<p>The report is a normal Blade view, rendered to PDF and attached to a mailable:</p>
+<pre><code class="lang-php">public function handle(MetricsService $metrics): void
+{
+    $data = $metrics-&gt;forWeek($this-&gt;account, now()-&gt;subWeek());
+
+    $pdf = Pdf::loadView('reports.weekly', ['data' =&gt; $data])-&gt;output();
+
+    Mail::to($this-&gt;account-&gt;report_recipients)
+        -&gt;send(new WeeklyReport($this-&gt;account, $pdf));
+}</code></pre>
+<pre><code class="lang-php">public function attachments(): array
+{
+    return [
+        Attachment::fromData(fn () =&gt; $this-&gt;pdf, 'weekly-report.pdf')
+            -&gt;withMime('application/pdf'),
+    ];
+}</code></pre>
+
+<h2>Small details that matter</h2>
+<ul>
+<li><strong>Time zones.</strong> "Monday 7:00" should mean the client's Monday, not the server's.</li>
+<li><strong>Retries with backoff.</strong> A third-party API hiccup shouldn't mean a missing report.</li>
+<li><strong>A copy in the app.</strong> Store each generated PDF so clients can download past reports without asking.</li>
+</ul>
+
+<h2>The result</h2>
+<p>Reports arrive on time every week, nobody builds them by hand, and when something does go wrong it affects one account, not all of them.</p>
+
+        <p class="pbyline">Written by Muhammad Motasim Bin Shahid, full-stack engineer. <a class="uline" href="../../#contact">Need something like this built? Get in touch →</a></p>
+      </div>
+    </article>
+  </main>
+  <footer class="pfoot">
+    <div class="wrap pfoot-in">
+      <span>© 2026 Muhammad Motasim Bin Shahid</span>
+      <nav aria-label="Footer">
+        <a href="https://linkedin.com/in/muhammad-motasim" target="_blank" rel="noopener">LinkedIn</a>
+        <a href="https://github.com/MuhammadMotasimBinShahid" target="_blank" rel="noopener">GitHub</a>
+        <a href="../../Muhammad_Motasim_Bin_Shahid_CV.pdf" target="_blank" rel="noopener">CV</a>
+      </nav>
+      <a href="../../">← Back to portfolio</a>
+    </div>
+  </footer>
+</body>
+</html>

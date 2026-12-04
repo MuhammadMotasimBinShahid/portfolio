@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PLAYY.Music case study · Motasim Shahid</title>
+  <meta name="description" content="How I build and run most of PLAYY.Music, a social music platform for independent artists: Laravel APIs, Vue, realtime messaging and Stripe payments.">
+  <link rel="canonical" href="https://muhammadmotasimbinshahid.com/work/playy/">
+  <meta name="theme-color" content="#f5f3ef">
+  <meta property="og:title" content="PLAYY.Music case study · Motasim Shahid">
+  <meta property="og:description" content="How I build and run most of PLAYY.Music, a social music platform for independent artists: Laravel APIs, Vue, realtime messaging and Stripe payments.">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://muhammadmotasimbinshahid.com/work/playy/">
+  <meta property="og:image" content="https://muhammadmotasimbinshahid.com/assets/images/og-card.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../../assets/images/favicon.ico">
+  <link rel="apple-touch-icon" href="../../assets/images/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@300..900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../styles.css">
+</head>
+<body class="page">
+  <header class="ptop">
+    <div class="wrap ptop-in">
+      <a href="../../" class="logo" aria-label="Motasim Shahid, home">Motasim<i>.</i></a>
+      <nav class="ptop-links" aria-label="Main">
+        <a href="../../#work">Work</a>
+        <a href="../../journal/">Journal</a>
+        <a href="../../#about">About</a>
+      </nav>
+      <a class="btn btn--solid" href="../../#contact"><span>Start a project</span></a>
+    </div>
+  </header>
+  <main>
+    <article>
+      <div class="wrap phead">
+        <span class="eyebrow">Case study · Nov 2024 – now</span>
+        <h1>PLAYY.Music</h1>
+        <p class="plead">An all-in-one social music platform for independent artists, from PLAYY, a UK company with 15+ years in artist development, events and PR. I own product delivery across most of the platform.</p>
+        <div class="pmeta"><div><small>Role</small><span>Full-stack engineer, remote</span></div><div><small>Timeline</small><span>Nov 2024 – present</span></div><div><small>Stack</small><span>Laravel · Vue 2 · Vuex · MySQL · Redis · Pusher · Stripe · AWS</span></div><div><small>Live</small><span><a class="uline" href="https://playy.co.uk/" target="_blank" rel="noopener">playy.co.uk ↗</a></span></div></div>
+      </div>
+      <div class="wrap"><div class="pimg"><img src="../../assets/images/projects/playy.webp" alt="PLAYY.Music artist platform dashboard" width="900" height="472"></div></div>
+      <div class="wrap"><div class="pstats"><div class="pstat"><b>300+</b><small>Verified artists</small></div><div class="pstat"><b>15+</b><small>Countries</small></div><div class="pstat"><b>7</b><small>Product areas I own</small></div></div></div>
+      <div class="wrap pbody"><section><h2>The brief</h2><p>Independent artists usually juggle separate tools to stream music, sell merch, sell tickets and talk to fans, and every tool takes a cut and keeps the data. PLAYY wanted one platform where artists keep ownership of their music, their data and their relationship with fans.</p></section><section><h2>What I built</h2><ul>
+<li>End-to-end delivery across artist onboarding, music streaming, licensing, commerce, ticketing, messaging and the marketplace.</li>
+<li>The Laravel API, the Vue 2 front end with Vuex, and the MySQL data layer behind them.</li>
+<li>Realtime messaging with Pusher WebSockets and Redis-backed job queues for chat, notifications and social interactions.</li>
+<li>Stripe payment flows with Laravel Sanctum token auth, covering artist payouts, merch sales and event tickets.</li>
+</ul></section><section><h2>Keeping it fast and stable</h2><p>As usage grew I set up PHPUnit and Jest tests around the critical API endpoints and front-end components, and moved changes through structured code review, which cut the number of bugs reaching production. I also tracked down slow database queries and added caching where the same data was read over and over, which noticeably improved page load times across the platform.</p></section><section><h2>What I'd tell a new client</h2><p>Platforms like this live or die on the boring parts: payments that never double-charge, messages that always arrive, and an admin side the team can actually use. That's where most of my time goes, and why the product keeps working long after a feature ships.</p></section></div>
+      <div class="wrap"><a class="pnext" href="../bionicwp/"><small>Next case study</small><span>BionicWP →</span></a></div>
+    </article>
+  </main>
+  <footer class="pfoot">
+    <div class="wrap pfoot-in">
+      <span>© 2026 Muhammad Motasim Bin Shahid</span>
+      <nav aria-label="Footer">
+        <a href="https://linkedin.com/in/muhammad-motasim" target="_blank" rel="noopener">LinkedIn</a>
+        <a href="https://github.com/MuhammadMotasimBinShahid" target="_blank" rel="noopener">GitHub</a>
+        <a href="../../Muhammad_Motasim_Bin_Shahid_CV.pdf" target="_blank" rel="noopener">CV</a>
+      </nav>
+      <a href="../../">← Back to portfolio</a>
+    </div>
+  </footer>
+</body>
+</html>
