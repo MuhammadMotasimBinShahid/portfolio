@@ -107,6 +107,194 @@
     setTimeout(function () { spotReady = true; }, 1000);
   }
 
+  /* ---------------------------------------------------------------
+     Sound. Everything is synthesised with Web Audio (no files) and
+     run through a short, soft reverb so it sounds warm, not beepy.
+     - Intro: a rising swell while the counter runs, then a chime as
+       the splash opens (once per session).
+     - UI: quiet ticks on hover, pops on click, rising/falling tones
+       for opening/closing, chat blips, a ding on copy, a little
+       arpeggio when a brief is sent.
+     Browsers only allow sound after the visitor interacts with the
+     page, so the engine wakes on the first click, tap or key press
+     (and plays the intro chime then if it was blocked at load).
+     --------------------------------------------------------------- */
+  var sfx = (function () {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    var noop = function () {};
+    var api = { swell: noop, chime: noop, play: noop };
+    if (!AC) return api;
+
+    var muted = false;
+    var introPlayed = false;
+    try { introPlayed = sessionStorage.getItem('intro-sound') === '1'; } catch (e) {}
+    var chimeWanted = false;
+
+    var ctx = null, out = null;
+    var ensure = function () {
+      if (ctx) return ctx;
+      ctx = new AC();
+      var master = ctx.createGain();
+      master.gain.value = 0.22;
+      master.connect(ctx.destination);
+      // tiny generated room reverb
+      var len = Math.floor(ctx.sampleRate * 1.1);
+      var ir = ctx.createBuffer(2, len, ctx.sampleRate);
+      for (var c = 0; c < 2; c++) {
+        var d = ir.getChannelData(c);
+        for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2);
+      }
+      var verb = ctx.createConvolver(); verb.buffer = ir;
+      var wet = ctx.createGain(); wet.gain.value = 0.22;
+      out = ctx.createGain();
+      out.connect(master);
+      out.connect(verb); verb.connect(wet); wet.connect(master);
+      return ctx;
+    };
+    var live = function () { return !muted && ctx && ctx.state === 'running'; };
+
+    // ---- building blocks
+    var env = function (g, t, peak, attack, dur) {
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(peak, t + attack);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    };
+    var tone = function (freq, at, dur, type, peak, toFreq) {
+      var t = ctx.currentTime + (at || 0);
+      var o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = type || 'sine';
+      o.frequency.setValueAtTime(freq, t);
+      if (toFreq) o.frequency.exponentialRampToValueAtTime(toFreq, t + dur * 0.8);
+      env(g, t, peak, 0.008, dur);
+      o.connect(g); g.connect(out);
+      o.start(t); o.stop(t + dur + 0.05);
+    };
+    var noise = function (at, dur, from, to, peak, q) {
+      var t = ctx.currentTime + (at || 0);
+      var buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * dur), ctx.sampleRate);
+      var d = buf.getChannelData(0);
+      for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      var n = ctx.createBufferSource(); n.buffer = buf;
+      var f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = q || 1.2;
+      f.frequency.setValueAtTime(from, t);
+      f.frequency.exponentialRampToValueAtTime(to, t + dur);
+      var g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(peak, t + dur * 0.8);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      n.connect(f); f.connect(g); g.connect(out);
+      n.start(t); n.stop(t + dur);
+    };
+    var bell = function (freq, at, dur, peak) {
+      tone(freq, at, dur, 'sine', peak);
+      tone(freq * 2, at, dur * 0.45, 'triangle', peak * 0.18);
+    };
+    var jitter = function (f) { return f * (0.97 + Math.random() * 0.06); };
+
+    // ---- the sound palette
+    var sounds = {
+      tick: function () { tone(jitter(2600), 0, 0.035, 'sine', 0.05); },
+      tap: function () { tone(jitter(820), 0, 0.09, 'sine', 0.22, 260); },
+      open: function () { bell(587.33, 0, 0.35, 0.16); bell(880, 0.07, 0.45, 0.14); },
+      close: function () { bell(880, 0, 0.3, 0.12); bell(587.33, 0.06, 0.4, 0.12); },
+      msgIn: function () { tone(880, 0, 0.12, 'sine', 0.16, 1320); bell(1318.5, 0.08, 0.35, 0.1); },
+      msgOut: function () { noise(0, 0.16, 600, 2600, 0.08, 0.9); tone(520, 0, 0.12, 'sine', 0.12, 1040); },
+      error: function () { tone(330, 0, 0.18, 'triangle', 0.14); tone(247, 0.12, 0.28, 'triangle', 0.14); },
+      copy: function () { bell(1046.5, 0, 0.5, 0.18); bell(1568, 0.09, 0.7, 0.14); },
+      success: function () {
+        [523.25, 659.25, 783.99, 1046.5].forEach(function (f, i) { bell(f, i * 0.09, 0.9, 0.15); });
+      },
+      swell: function (len) {
+        len = len || 1.4;
+        noise(0, len, 300, 3200, 0.18, 1.2);
+        var t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+        o.frequency.setValueAtTime(110, t);
+        o.frequency.exponentialRampToValueAtTime(220, t + len);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.12, t + len * 0.8);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+        o.connect(g); g.connect(out); o.start(t); o.stop(t + len);
+      },
+      chime: function () {
+        tone(150, 0, 0.3, 'sine', 0.5, 48);   // soft thump
+        bell(659.25, 0, 1.4, 0.35);           // E5
+        bell(987.77, 0.11, 1.6, 0.28);        // B5
+      }
+    };
+
+    var last = {};
+    var play = function (name, arg) {
+      if (!live() || !sounds[name]) return;
+      var now = performance.now();
+      if (last[name] && now - last[name] < (name === 'tick' ? 45 : 30)) return; // no machine-gun repeats
+      last[name] = now;
+      try { sounds[name](arg); } catch (e) {}
+    };
+
+    var playIntroChime = function () {
+      if (introPlayed || muted) return;
+      introPlayed = true; chimeWanted = false;
+      try { sessionStorage.setItem('intro-sound', '1'); } catch (e) {}
+      sounds.chime();
+    };
+
+    // Wake the engine on any real interaction.
+    var wake = function () {
+      if (muted) return;
+      try { ensure(); } catch (e) { return; }
+      if (ctx.state === 'running') { if (chimeWanted) playIntroChime(); return; }
+      ctx.resume().then(function () { if (chimeWanted) playIntroChime(); }).catch(noop);
+    };
+    ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
+      window.addEventListener(ev, wake, { capture: true, passive: true });
+    });
+
+    // Try to start at load; resume() can hang while blocked, so check shortly after.
+    var tryNow = function (fn) {
+      if (muted) return;
+      try { ensure(); } catch (e) { return; }
+      if (ctx.state === 'running') { fn(); return; }
+      ctx.resume().catch(noop);
+      setTimeout(function () { if (ctx.state === 'running') fn(); }, 60);
+    };
+
+    api.swell = function (len) { if (!introPlayed) tryNow(function () { sounds.swell(len); }); };
+    api.chime = function () {
+      if (introPlayed || muted) return;
+      chimeWanted = true;
+      tryNow(playIntroChime);
+    };
+    api.play = play;
+    return api;
+  })();
+
+  /* UI sound wiring: hover ticks (mouse only), click pops, toggles */
+  (function () {
+    var HOVER = 'a, button, summary, .proj, .post, .rec, .svc';
+    var CLICK = 'a, button, summary';
+    var SKIP = '#menuOpen, #menuClose, summary, .chip-btn, #chatForm button, #chatRestart, #emailLink';
+    var lastHover = null, scrolledAt = 0;
+    if (fine) {
+      // content sliding under a still cursor while scrolling shouldn't tick
+      window.addEventListener('scroll', function () { scrolledAt = performance.now(); }, { passive: true });
+      document.addEventListener('pointerover', function (e) {
+        var el = e.target.closest && e.target.closest(HOVER);
+        if (el === lastHover) return;
+        lastHover = el;
+        if (el && performance.now() - scrolledAt > 180) sfx.play('tick');
+      });
+    }
+    document.addEventListener('click', function (e) {
+      var el = e.target.closest && e.target.closest(CLICK);
+      if (el && !el.matches(SKIP)) sfx.play('tap');
+    }, true);
+    $$('details').forEach(function (d) {
+      var s = d.querySelector('summary');
+      if (s) s.addEventListener('click', function () { sfx.play(d.open ? 'close' : 'open'); });
+    });
+
+  })();
+
   var splash = $('#splash');
   if (doc.classList.contains('with-intro') && splash) {
     var opened = false;
@@ -117,6 +305,7 @@
       if (opened) return;
       opened = true;
       try { sessionStorage.setItem('intro-seen', '1'); } catch (e) {}
+      sfx.chime();
       startHero();
       var radius = Math.hypot(window.innerWidth, window.innerHeight) / 2 + 24;
       var t0 = performance.now();
@@ -131,6 +320,7 @@
 
     var begin = function () {
       splash.classList.add('play');
+      sfx.swell(1.4);
       var t0 = performance.now();
       (function tick(now) {
         var t = Math.min(1, (now - t0) / 1350);
@@ -146,6 +336,7 @@
     splash.addEventListener('pointerdown', open);
   } else {
     if (splash) splash.hidden = true;
+    sfx.chime();
     requestAnimationFrame(function () { requestAnimationFrame(startHero); });
   }
 
@@ -322,6 +513,7 @@
   // Menu
   var menu = $('#menu'), openBtn = $('#menuOpen'), closeBtn = $('#menuClose');
   function setMenu(open) {
+    if (open !== menu.classList.contains('open')) sfx.play(open ? 'open' : 'close');
     menu.classList.toggle('open', open);
     openBtn.setAttribute('aria-expanded', String(open));
     doc.style.overflow = open ? 'hidden' : '';
@@ -340,6 +532,7 @@
     emailLink.addEventListener('click', function () {
       navigator.clipboard.writeText('muhammadmotasimbin.shahid@gmail.com').then(function () {
         copied.classList.add('show');
+        sfx.play('copy');
         setTimeout(function () { copied.classList.remove('show'); }, 2200);
       }).catch(function () {});
     });
@@ -370,6 +563,12 @@
         ask: function () { return 'What can I help you with?'; },
         chips: ['New product / MVP', 'Design (UI/UX, web, brand)', 'AI agents & automation', 'Join my team (role or contract)', 'Fix or upgrade an app', 'Something else'],
         placeholder: 'Pick one, or type your own' },
+      // Only when they pick "Something else": ask what it is, and use that as their need
+      { key: 'service', label: 'Needs', followUp: true,
+        when: function () { return /^something else\.?$/i.test(data.service || ''); },
+        ask: function () { return 'Sure! What is it you have in mind?'; },
+        placeholder: 'e.g. a Chrome extension, a data migration…',
+        check: function (v) { return v.length >= 3 || 'Just a few words on what it is.'; } },
       { key: 'budget', label: 'Budget',
         ask: function () { return 'Roughly what budget do you have in mind?'; },
         chips: ['Under $2k', '$2k – $5k', '$5k – $15k', '$15k+', "It's a salaried role", 'Not sure yet'],
@@ -382,6 +581,7 @@
 
     var scrollDown = function () { log.scrollTop = log.scrollHeight; };
     var bubble = function (who, text) {
+      if (who === 'me') sfx.play('msgOut');
       var el = document.createElement('div');
       el.className = 'msg msg--' + who;
       if (text != null) el.textContent = text;
@@ -398,6 +598,7 @@
         t.classList.remove('typing');
         t.removeAttribute('aria-label');
         t.textContent = typeof text === 'function' ? '' : text;
+        sfx.play('msgIn');
         if (typeof text === 'function') text(t);
         scrollDown();
         if (then) then();
@@ -431,6 +632,7 @@
       errEl.className = 'chat-err';
       errEl.setAttribute('role', 'alert');
       errEl.textContent = msg;
+      sfx.play('error');
       chat.insertBefore(errEl, chatForm);
     };
     var clearError = function () { if (errEl) { errEl.remove(); errEl = null; } };
@@ -459,7 +661,9 @@
       bubble('me', v);
       setChips([]);
       restartBtn.hidden = false;
-      if (step + 1 < steps.length) ask(step + 1); else summary();
+      var nextStep = step + 1;
+      while (nextStep < steps.length && steps[nextStep].when && !steps[nextStep].when()) nextStep++;
+      if (nextStep < steps.length) ask(nextStep); else summary();
     };
 
     var summary = function () {
@@ -469,6 +673,7 @@
         var card = bubble('sum');
         var dl = document.createElement('dl');
         steps.forEach(function (s) {
+          if (s.followUp) return; // same field as the step before it
           var dt = document.createElement('dt'); dt.textContent = s.label;
           var dd = document.createElement('dd'); dd.textContent = data[s.key];
           dl.appendChild(dt); dl.appendChild(dd);
@@ -496,10 +701,12 @@
         body: JSON.stringify(payload)
       }).then(function (r) {
         if (!r.ok) throw new Error('bad');
+        sfx.play('success');
         botSay("Got it! I'll reply to " + data.email + ' soon. Talk soon, ' + first() + '.');
         restartBtn.hidden = true;
         if (typeof gtag === 'function') gtag('event', 'generate_lead', { method: 'contact_chat', service: data.service, budget: data.budget });
       }).catch(function () {
+        sfx.play('error');
         botSay(function (el) {
           el.appendChild(document.createTextNode("Hmm, that didn't go through. You can email me directly at "));
           var a = document.createElement('a');

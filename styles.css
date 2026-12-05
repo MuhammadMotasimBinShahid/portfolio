@@ -721,7 +721,8 @@ html.has-cursor textarea, html.has-cursor input { cursor: text !important; }
 .recs-head a { font-size: 14px; color: var(--muted); }
 .recs { display: grid; gap: 12px; grid-template-columns: 1fr; }
 @media (min-width: 760px) { .recs { grid-template-columns: repeat(2, 1fr); } }
-@media (min-width: 1100px) { .recs { grid-template-columns: repeat(3, 1fr); } .recs .rec:first-child { grid-column: span 2; } }
+@media (min-width: 760px) and (max-width: 1099px) { .recs .rec:last-child:nth-child(odd) { grid-column: span 2; } }
+@media (min-width: 1100px) { .recs { grid-template-columns: repeat(3, 1fr); } .recs .rec:first-child { grid-column: span 2; } .recs .rec:last-child:nth-child(3n+1) { grid-column: span 2; } }
 .rec { margin: 0; padding: 26px; border-radius: 24px; background: #fff; border: 1px solid var(--line); display: flex; flex-direction: column; justify-content: space-between; gap: 22px; }
 .rec blockquote { margin: 0; font-size: clamp(17px, 1.35vw, 20px); line-height: 1.4; letter-spacing: -0.01em; font-weight: 500; }
 .rec:first-child blockquote { font-size: clamp(20px, 1.9vw, 28px); font-weight: 600; letter-spacing: -0.02em; }

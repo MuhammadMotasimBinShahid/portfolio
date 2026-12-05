@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Turning a Nuxt web app into iOS and Android apps · Motasim Shahid</title>
+  <meta name="description" content="How to ship an existing Vue/Nuxt product to the App Store and Google Play with Capacitor, and the web habits you have to unlearn on the way.">
+  <link rel="canonical" href="https://muhammadmotasimbinshahid.com/journal/nuxt-web-app-to-mobile-capacitor/">
+  <meta name="theme-color" content="#f5f3ef">
+  <meta property="og:title" content="Turning a Nuxt web app into iOS and Android apps · Motasim Shahid">
+  <meta property="og:description" content="How to ship an existing Vue/Nuxt product to the App Store and Google Play with Capacitor, and the web habits you have to unlearn on the way.">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://muhammadmotasimbinshahid.com/journal/nuxt-web-app-to-mobile-capacitor/">
+  <meta property="og:image" content="https://muhammadmotasimbinshahid.com/assets/images/og-card.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../../assets/images/favicon.ico">
+  <link rel="apple-touch-icon" href="../../assets/images/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@300..900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../styles.css">
+</head>
+<body class="page">
+  <header class="ptop">
+    <div class="wrap ptop-in">
+      <a href="../../" class="logo" aria-label="Motasim Shahid, home">Motasim<i>.</i></a>
+      <nav class="ptop-links" aria-label="Main">
+        <a href="../../#work">Work</a>
+        <a href="../../journal/">Journal</a>
+        <a href="../../#about">About</a>
+      </nav>
+      <a class="btn btn--solid" href="../../#contact"><span>Start a project</span></a>
+    </div>
+  </header>
+  <main>
+    <article>
+      <div class="wrap phead phead--post">
+        <span class="eyebrow">Nuxt · Capacitor · Mobile · Dec 2026</span>
+        <h1>Turning a Nuxt web app into iOS and Android apps</h1>
+        <p class="plead">How to ship an existing Vue/Nuxt product to the App Store and Google Play with Capacitor, and the web habits you have to unlearn on the way.</p>
+      </div>
+      <div class="wrap pbody prose">
+<p>When a product already works well in the browser, rewriting it in Swift and Kotlin is usually the wrong first move. At PLAYY I took a Vue and Nuxt web app and shipped it as native iOS and Android apps with <a class="uline" href="https://capacitorjs.com/" target="_blank" rel="noopener">Capacitor</a>, keeping one codebase and one team. The wrapping itself takes an afternoon. Making it feel like a real app takes the rest. Here's what mattered.</p>
+
+<h2>Build a static SPA, not SSR</h2>
+<p>Capacitor loads your app from files bundled inside the native shell. There is no Node server on the phone, so server-side rendering is off the table for the mobile build. Keep SSR for the website if you need it for SEO, and produce a separate static build for the apps.</p>
+<pre><code class="lang-js">// nuxt.config.ts
+const isMobile = process.env.BUILD_TARGET === 'mobile'
+
+export default defineNuxtConfig({
+  ssr: !isMobile,
+  app: { baseURL: isMobile ? './' : '/' },
+  runtimeConfig: {
+    public: { apiBase: process.env.API_BASE },
+  },
+})</code></pre>
+<pre><code class="lang-bash">BUILD_TARGET=mobile nuxi generate
+npx cap sync</code></pre>
+<p>Point <code>webDir</code> in <code>capacitor.config.ts</code> at <code>.output/public</code>. Anything that relied on server middleware, relative <code>/api</code> calls or cookies set by a Nuxt server route now has to go through your real API with a full URL.</p>
+
+<h2>Auth: cookies are not your friend</h2>
+<p>The app runs on an origin like <code>capacitor://localhost</code> on iOS and <code>https://localhost</code> on Android. Session cookies from your API domain are third-party cookies there, and iOS in particular will drop them. Switch the mobile build to token auth (Laravel Sanctum API tokens work well), store the token with a secure storage plugin rather than <code>localStorage</code>, and add both app origins to your API's CORS config.</p>
+<pre><code class="lang-php">// config/cors.php
+'allowed_origins' =&gt; [
+    env('FRONTEND_URL'),
+    'capacitor://localhost',
+    'https://localhost',
+],</code></pre>
+
+<h2>Detect the platform once</h2>
+<p>A few features behave differently inside the app: payments, sharing, file uploads, opening external links. Put the checks in one composable instead of scattering them through components.</p>
+<pre><code class="lang-js">import { Capacitor } from '@capacitor/core'
+
+export const usePlatform = () =&gt; ({
+  isNative: Capacitor.isNativePlatform(),
+  isIOS: Capacitor.getPlatform() === 'ios',
+  isAndroid: Capacitor.getPlatform() === 'android',
+})</code></pre>
+<p>External links are a good example: inside the app, <code>window.open</code> can navigate the whole web view away from your app. Open them with the Browser plugin instead, and use the Share plugin where the web build used the Web Share API.</p>
+
+<h2>The details that make it feel native</h2>
+<ul>
+<li><strong>Safe areas.</strong> Use <code>env(safe-area-inset-top)</code> and friends for headers and bottom bars, or the notch and home indicator will cover your UI.</li>
+<li><strong>The Android back button.</strong> Listen for <code>backButton</code> from the App plugin and route it to <code>router.back()</code>, closing open modals first. Without this, back exits the app.</li>
+<li><strong>Splash screen.</strong> Hide it yourself once the first screen has data, not on a timer, so users never see a blank white page.</li>
+<li><strong>Hover and tap.</strong> Hover styles stick after a tap on touch screens. Wrap them in <code>@media (hover: hover)</code>.</li>
+<li><strong>Keyboard.</strong> Test every form with the on-screen keyboard open. Fixed bottom bars and chat inputs are where layouts break.</li>
+</ul>
+
+<h2>Push notifications and deep links</h2>
+<p>Push needs Firebase on Android and an APNs key on iOS, and the device token has to be sent to your backend after login and refreshed when it changes. Deep links (Universal Links on iOS, App Links on Android) need files hosted on your domain, <code>apple-app-site-association</code> and <code>assetlinks.json</code>. Set both up early: they depend on store accounts, certificates and DNS, and that's where days disappear.</p>
+
+<h2>Store review is a feature, not a formality</h2>
+<p>Apple rejects apps that are "just a website", so make sure the app gives a reason to exist: push notifications, native sharing, offline-friendly screens. Digital goods bought inside the app also come with in-app purchase rules, so check how your payment flow fits those before you submit, not after a rejection.</p>
+
+<h2>The takeaway</h2>
+<p>Capacitor lets a web team ship real mobile apps without a rewrite, and every fix to the web app lands in the apps too. Treat the mobile build as its own target: static output, token auth, platform checks in one place, and time set aside for store setup and testing on real devices.</p>
+
+        <p class="pbyline">Written by Muhammad Motasim Bin Shahid, full-stack engineer. <a class="uline" href="../../#contact">Need something like this built? Get in touch →</a></p>
+      </div>
+    </article>
+  </main>
+  <footer class="pfoot">
+    <div class="wrap pfoot-in">
+      <span>© 2026 Muhammad Motasim Bin Shahid</span>
+      <nav aria-label="Footer">
+        <a href="https://linkedin.com/in/muhammad-motasim" target="_blank" rel="noopener">LinkedIn</a>
+        <a href="https://github.com/MuhammadMotasimBinShahid" target="_blank" rel="noopener">GitHub</a>
+        <a href="../../Muhammad_Motasim_Bin_Shahid_CV.pdf" target="_blank" rel="noopener">CV</a>
+      </nav>
+      <a href="../../">← Back to portfolio</a>
+    </div>
+  </footer>
+</body>
+</html>
